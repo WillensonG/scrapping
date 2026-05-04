@@ -37,7 +37,7 @@ from PIL import Image
 # Configuracion
 # ──────────────────────────────────────────────
 PERIODICO_URL = "https://www.elcaribe.com.do/periodico/"
-OUTPUT_DIR    = r"C:\Users\wille\Desktop\scrapping\resultados"
+OUTPUT_DIR    = r"C:\Users\wille\Desktop\scrapping\scrapping\resultados"
 FINAL_NAME    = f"el_caribe_{datetime.now().strftime('%Y-%m-%d')}.pdf"
 FINAL_PATH    = os.path.join(OUTPUT_DIR, FINAL_NAME)
 
