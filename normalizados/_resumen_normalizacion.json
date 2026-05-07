@@ -1,0 +1,42 @@
+[
+  {
+    "archivo": "Diario Libre Metro-diariolibremetro-06_05_2026.pdf",
+    "fuente": "Diario Libre",
+    "fecha": "2026-05-06",
+    "paginas": 16,
+    "con_texto": 16,
+    "vacias": 0,
+    "chars": 48279,
+    "salida": "normalizados\\Diario Libre Metro-diariolibremetro-06_05_2026.normalized.json"
+  },
+  {
+    "archivo": "Diario Libre-diariolibre-06_05_2026.pdf",
+    "fuente": "Diario Libre",
+    "fecha": "2026-05-06",
+    "paginas": 24,
+    "con_texto": 24,
+    "vacias": 0,
+    "chars": 145261,
+    "salida": "normalizados\\Diario Libre-diariolibre-06_05_2026.normalized.json"
+  },
+  {
+    "archivo": "EL NUEVO DIARIO 06-05-2026.pdf",
+    "fuente": "El Nuevo Diario",
+    "fecha": "2026-05-06",
+    "paginas": 32,
+    "con_texto": 32,
+    "vacias": 0,
+    "chars": 244428,
+    "salida": "normalizados\\EL NUEVO DIARIO 06-05-2026.normalized.json"
+  },
+  {
+    "archivo": "el_caribe_2026-05-06.pdf",
+    "fuente": "El Caribe",
+    "fecha": "2026-05-06",
+    "paginas": 32,
+    "con_texto": 30,
+    "vacias": 2,
+    "chars": 128424,
+    "salida": "normalizados\\el_caribe_2026-05-06.normalized.json"
+  }
+]
