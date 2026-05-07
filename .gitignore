@@ -1,5 +1,10 @@
-resultados/*
-normalizados/*
-textos_extraidos/*
-_tmp_elcaribe/*
+# Carpetas de datos (Scrapping)
+/resultados/
+/normalizados/
+/textos_extraidos/
+/_tmp_elcaribe/
 
+# Python y Entorno
+__pycache__/
+.venv/
+venv/
