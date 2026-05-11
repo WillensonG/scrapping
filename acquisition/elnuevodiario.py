@@ -28,6 +28,7 @@ import random
 import re
 import sys
 import time
+from datetime import datetime
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -478,7 +479,7 @@ def download_with_requests(driver, url: str, output_dir: str) -> str:
 
 def fetch_elnuevodiario_pdf(
     url: str = DEFAULT_URL,
-    output_dir: str = "resultados",
+    output_dir: str = "data/raw/pdf/" + datetime.now().strftime("%Y-%m-%d"),
     headless: bool = True,
     timeout: int = DEFAULT_TIMEOUT,
 ) -> Optional[str]:
@@ -510,7 +511,7 @@ def fetch_elnuevodiario_pdf(
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Descarga la edición impresa de El Nuevo Diario desde Issuu.")
     p.add_argument("--url", default=DEFAULT_URL, help="URL índice o URL directa de una edición.")
-    p.add_argument("-o", "--output-dir", default="resultados", help="Carpeta de salida.")
+    p.add_argument("-o", "--output-dir", default="data/raw/pdf/" + datetime.now().strftime("%Y-%m-%d"), help="Carpeta de salida.")
     p.add_argument("--headless", action="store_true", default=True, help="Ejecutar Chrome en headless. Por defecto: activado.")
     p.add_argument("--no-headless", dest="headless", action="store_false", help="Mostrar Chrome para depurar.")
     p.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="Tiempo máximo de sniffing de red.")

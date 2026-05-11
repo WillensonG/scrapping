@@ -1,10 +1,22 @@
-# Carpetas de datos (Scrapping)
-/resultados/
-/normalizados/
-/textos_extraidos/
-/_tmp_elcaribe/
+# Datos generados por el pipeline
+data/raw/
+data/extracted/
+data/normalized/
+data/master/
+data/packages/
+data/exports/
 
-# Python y Entorno
+# Archivos pesados / outputs
+*.pdf
+*.xlsx
+*.part
+*.crdownload
+
+# Python
 __pycache__/
+*.py[cod]
 .venv/
 venv/
+
+# Entorno
+.env

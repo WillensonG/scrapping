@@ -8,7 +8,7 @@ Descarga la edición más reciente del periódico El Caribe como PDF.
 Versión ajustada:
 - Autosuficiente.
 - No usa rutas tipo C:\\Users\\...
-- Guarda en ./resultados junto al script.
+- Guarda en data/raw/pdf/YYYY-MM-DD/.
 - Usa Chrome normal, pero minimizado/off-screen, porque Issuu puede fallar en headless.
 - No depende de webdriver-manager; Selenium Manager se encarga del driver.
 - Captura la URL real de descarga de Issuu y descarga el PDF con requests.
@@ -48,7 +48,7 @@ from selenium.webdriver.support.ui import WebDriverWait
 # ──────────────────────────────────────────────
 
 BASE_DIR = Path(__file__).resolve().parent
-OUTPUT_DIR = BASE_DIR / "resultados"
+OUTPUT_DIR = Path("data/raw/pdf") / datetime.now().strftime("%Y-%m-%d")
 TEMP_DIR = BASE_DIR / "_tmp_elcaribe"
 
 PERIODICO_URL = "https://www.elcaribe.com.do/periodico/"

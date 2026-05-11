@@ -4,8 +4,27 @@ import json
 import re
 
 
-INPUT_DIR = Path("resultados")
-OUTPUT_DIR = Path("textos_extraidos")
+INPUT_DIR = Path("data/raw/pdf")
+OUTPUT_DIR = Path("data/extracted/text")
+
+
+def detectar_fecha_por_ruta(pdf_path: Path) -> str:
+    # Si el PDF está dentro de data/raw/pdf/YYYY-MM-DD/, respeta esa fecha.
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", pdf_path.parent.name):
+        return pdf_path.parent.name
+
+    patrones = [
+        r"(\d{4})[-_](\d{2})[-_](\d{2})",
+        r"(\d{2})[-_](\d{2})[-_](\d{4})",
+    ]
+    for p in patrones:
+        m = re.search(p, pdf_path.name)
+        if not m:
+            continue
+        a, b, c = m.groups()
+        return f"{a}-{b}-{c}" if len(a) == 4 else f"{c}-{b}-{a}"
+
+    return "sin_fecha"
 
 
 def limpiar_texto(texto: str) -> str:
@@ -21,6 +40,8 @@ def extraer_pdf(pdf_path: Path) -> dict:
 
     resultado = {
         "archivo": pdf_path.name,
+        "ruta_origen": str(pdf_path),
+        "fecha_detectada": detectar_fecha_por_ruta(pdf_path),
         "paginas": [],
         "total_paginas": len(doc),
         "texto_total": "",
@@ -52,9 +73,12 @@ def extraer_pdf(pdf_path: Path) -> dict:
 
 def guardar_resultados(resultado: dict):
     nombre_base = Path(resultado["archivo"]).stem
+    fecha = resultado.get("fecha_detectada") or "sin_fecha"
+    output_dir = OUTPUT_DIR / fecha
+    output_dir.mkdir(parents=True, exist_ok=True)
 
-    txt_path = OUTPUT_DIR / f"{nombre_base}.txt"
-    json_path = OUTPUT_DIR / f"{nombre_base}.json"
+    txt_path = output_dir / f"{nombre_base}.txt"
+    json_path = output_dir / f"{nombre_base}.json"
 
     txt_path.write_text(resultado["texto_total"], encoding="utf-8")
     json_path.write_text(
@@ -64,9 +88,9 @@ def guardar_resultados(resultado: dict):
 
 
 def main():
-    OUTPUT_DIR.mkdir(exist_ok=True)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    pdfs = sorted(INPUT_DIR.glob("*.pdf"))
+    pdfs = sorted(INPUT_DIR.rglob("*.pdf"))
 
     if not pdfs:
         print(f"No se encontraron PDFs en: {INPUT_DIR.resolve()}")

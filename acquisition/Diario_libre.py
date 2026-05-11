@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urljoin, urlparse, parse_qs
@@ -250,7 +251,7 @@ def parse_args():
     parser.add_argument(
         "-o",
         "--output-dir",
-        default="resultados",
+        default="data/raw/pdf/" + datetime.now().strftime("%Y-%m-%d"),
         help="Carpeta donde se guardarán los PDFs.",
     )
 

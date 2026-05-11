@@ -1,14 +1,50 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
+import argparse
 import json
 import re
 from pathlib import Path
 from typing import Any
 
 
-INPUT_DIR = Path("textos_extraidos")
-OUTPUT_DIR = Path("normalizados")
+BASE_DIR = Path(__file__).resolve().parents[1]
+
+DEFAULT_INPUT_DIR = BASE_DIR / "data" / "extracted" / "text"
+DEFAULT_OUTPUT_DIR = BASE_DIR / "data" / "normalized"
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Normaliza los JSON de texto extraído y los guarda por fecha."
+    )
+
+    parser.add_argument(
+        "--date",
+        default=None,
+        help="Procesa solo una fecha en formato YYYY-MM-DD. Ejemplo: 2026-05-11",
+    )
+
+    parser.add_argument(
+        "--input-dir",
+        default=str(DEFAULT_INPUT_DIR),
+        help="Carpeta base de entrada. Por defecto: data/extracted/text",
+    )
+
+    parser.add_argument(
+        "--output-dir",
+        default=str(DEFAULT_OUTPUT_DIR),
+        help="Carpeta base de salida. Por defecto: data/normalized",
+    )
+
+    return parser.parse_args()
+
+
+def resolve_path(path_str: str) -> Path:
+    path = Path(path_str)
+    if path.is_absolute():
+        return path
+    return BASE_DIR / path
 
 
 def detectar_fuente(nombre_archivo: str) -> str:
@@ -59,9 +95,13 @@ def limpiar_texto(texto: str) -> str:
     texto = texto.replace("\uFFFE", "")
 
     # Une palabras partidas por salto de línea: pro-\nyecto -> proyecto
-    texto = re.sub(r"([A-Za-zÁÉÍÓÚÜÑáéíóúüñ])-\s*\n\s*([A-Za-zÁÉÍÓÚÜÑáéíóúüñ])", r"\1\2", texto)
+    texto = re.sub(
+        r"([A-Za-zÁÉÍÓÚÜÑáéíóúüñ])-\s*\n\s*([A-Za-zÁÉÍÓÚÜÑáéíóúüñ])",
+        r"\1\2",
+        texto,
+    )
 
-    # Une cortes artificiales por soft hyphen ya removido: pro\nyecto -> proyecto en casos frecuentes
+    # Une cortes artificiales por salto de línea en casos frecuentes
     texto = re.sub(r"([a-záéíóúüñ])\n([a-záéíóúüñ])", r"\1 \2", texto)
 
     # Normaliza espacios
@@ -129,7 +169,15 @@ def crear_chunks_por_pagina(data: dict[str, Any]) -> list[dict[str, Any]]:
 
         empty = len(texto.strip()) == 0
 
-        chunk_id = f"{fuente.lower().replace(' ', '_')}_{fecha or 'sin_fecha'}_p{int(num_pagina):03d}"
+        try:
+            page_number_for_id = int(num_pagina)
+        except (TypeError, ValueError):
+            page_number_for_id = 0
+
+        chunk_id = (
+            f"{fuente.lower().replace(' ', '_')}_"
+            f"{fecha or 'sin_fecha'}_p{page_number_for_id:03d}"
+        )
 
         chunks.append({
             "chunk_id": chunk_id,
@@ -171,22 +219,68 @@ def procesar_archivo(path: Path) -> dict[str, Any]:
     }
 
 
-def main():
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+def get_json_files(input_dir: Path, date_str: str | None) -> list[Path]:
+    """
+    Si se pasa --date, primero busca en data/extracted/text/YYYY-MM-DD/.
+    Si esa carpeta no existe, hace fallback a búsqueda recursiva y filtra por fecha
+    detectada en el nombre del archivo.
+    """
+    if date_str:
+        dated_dir = input_dir / date_str
 
-    json_files = sorted(INPUT_DIR.glob("*.json"))
+        if dated_dir.exists():
+            return sorted(dated_dir.glob("*.json"))
+
+        print(
+            f"[WARN] No existe la carpeta fechada: {dated_dir}. "
+            "Buscando recursivamente y filtrando por fecha..."
+        )
+
+        candidates = sorted(input_dir.rglob("*.json"))
+        return [path for path in candidates if detectar_fecha(path.name) == date_str]
+
+    return sorted(input_dir.rglob("*.json"))
+
+
+def main() -> None:
+    args = parse_args()
+
+    input_dir = resolve_path(args.input_dir)
+    output_dir = resolve_path(args.output_dir)
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    json_files = get_json_files(input_dir, args.date)
 
     if not json_files:
-        print(f"No encontré JSON en: {INPUT_DIR.resolve()}")
+        if args.date:
+            print(f"No encontré JSON para la fecha {args.date} en: {input_dir.resolve()}")
+        else:
+            print(f"No encontré JSON en: {input_dir.resolve()}")
         return
 
     resumen = []
+    procesados = 0
+    saltados = 0
 
     for path in json_files:
         normalizado = procesar_archivo(path)
 
+        fecha_detectada = normalizado.get("date")
+
+        if args.date and fecha_detectada != args.date:
+            saltados += 1
+            print(
+                f"[SKIP] {path.name} tiene fecha {fecha_detectada}; "
+                f"se esperaba {args.date}"
+            )
+            continue
+
         base = Path(normalizado["original_file"]).stem
-        out_path = OUTPUT_DIR / f"{base}.normalized.json"
+        fecha_dir = fecha_detectada or args.date or "sin_fecha"
+        out_dir = output_dir / fecha_dir
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_path = out_dir / f"{base}.normalized.json"
 
         out_path.write_text(
             json.dumps(normalizado, ensure_ascii=False, indent=2),
@@ -204,16 +298,27 @@ def main():
             "salida": str(out_path),
         })
 
-        print(f"[OK] {path.name} -> {out_path.name}")
+        procesados += 1
+        print(f"[OK] {path.name} -> {out_path.relative_to(BASE_DIR)}")
 
-    resumen_path = OUTPUT_DIR / "_resumen_normalizacion.json"
+    resumen_dir = output_dir / args.date if args.date else output_dir
+    resumen_dir.mkdir(parents=True, exist_ok=True)
+    resumen_path = resumen_dir / "_resumen_normalizacion.json"
     resumen_path.write_text(
         json.dumps(resumen, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
 
-    print("\nResumen guardado en:")
-    print(resumen_path.resolve())
+    print("\nResumen:")
+    print(json.dumps({
+        "date": args.date,
+        "input_dir": str(input_dir),
+        "output_dir": str(output_dir),
+        "files_found": len(json_files),
+        "processed": procesados,
+        "skipped": saltados,
+        "summary_file": str(resumen_path),
+    }, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":
