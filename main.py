@@ -18,7 +18,13 @@ STAGES = {
     "acquisition": [
         cmd("acquisition/Diario_libre.py", "--output-dir", "data/raw/pdf/{date}"),
         cmd("acquisition/elnuevodiario.py", "--output-dir", "data/raw/pdf/{date}"),
-        cmd("acquisition/descargar_el_caribe_v2.py", "--output-dir", "data/raw/pdf/{date}", "--date", "{date}"),
+        cmd(
+            "acquisition/descargar_el_caribe_v2.py",
+            "--output-dir",
+            "data/raw/pdf/{date}",
+            "--date",
+            "{date}",
+        ),
     ],
     "extraction": [
         cmd("preparation/extraer_texto.py", "--date", "{date}"),
@@ -30,17 +36,29 @@ STAGES = {
         cmd("preparation/separar_normalizados_diarios.py", "--date", "{date}"),
     ],
 
+    # Detección local de páginas candidatas antes de llamar a IA.
+    "local-candidates": [
+        cmd("ai_analysis/extraer_candidatos_locales.py", "--date", "{date}"),
+    ],
+
     # IA
-    # Gemini es el flujo principal actual.
-    "ai-gemini": [
+    # Flujo anterior: envía todos los JSON normalizados completos en una sola llamada.
+    # Se mantiene disponible para comparación, pero no es el flujo recomendado.
+    "ai-gemini-full": [
         cmd("ai_analysis/solicitar_analisis_gemini.py", "--date", "{date}"),
     ],
+
+    # Flujo principal recomendado: analiza solo páginas candidatas con ventana de contexto.
+    "ai-gemini-candidates": [
+        cmd("ai_analysis/solicitar_analisis_gemini_candidatos.py", "--date", "{date}"),
+    ],
+
     # OpenAI queda disponible como alternativa.
     "ai-openai": [
         cmd("ai_analysis/solicitar_analisis_openai.py", "--date", "{date}"),
     ],
 
-    # Consolidación histórica
+    # Consolidación histórica.
     "consolidate": [
         cmd("export/consolidar_subastas_global.py", "--date", "{date}"),
     ],
@@ -64,14 +82,16 @@ STAGES = {
     ],
 }
 
-# Aliases útiles
+# Aliases útiles.
 STAGES["prep"] = (
     STAGES["extraction"]
     + STAGES["normalization"]
     + STAGES["daily-package"]
 )
 
-# Alias histórico: antes ai-request apuntaba a OpenAI. Ahora apunta al flujo principal Gemini.
+# Alias histórico: antes ai-request apuntaba a Gemini completo.
+# Ahora apunta al flujo recomendado por candidatos locales.
+STAGES["ai-gemini"] = STAGES["local-candidates"] + STAGES["ai-gemini-candidates"]
 STAGES["ai-request"] = STAGES["ai-gemini"]
 
 STAGES["export"] = STAGES["consolidate"] + STAGES["excel-daily"] + STAGES["excel-global"]
@@ -82,6 +102,20 @@ STAGES["all"] = (
     + STAGES["ai-gemini"]
     + STAGES["export"]
 )
+
+# Orden lineal del pipeline principal.
+# Este orden se usa con --from-stage para ejecutar desde una etapa hasta el final.
+PIPELINE_ORDER = [
+    "acquisition",
+    "extraction",
+    "normalization",
+    "daily-package",
+    "local-candidates",
+    "ai-gemini-candidates",
+    "consolidate",
+    "excel-daily",
+    "excel-global",
+]
 
 
 def ejecutar_script(command: list[str], target_date: str) -> bool:
@@ -109,6 +143,27 @@ def ejecutar_script(command: list[str], target_date: str) -> bool:
     return True
 
 
+def commands_from_stage(from_stage: str) -> list[list[str]]:
+    """
+    Construye la lista de comandos desde una etapa del pipeline principal hasta el final.
+
+    Ejemplo:
+      --from-stage normalization
+
+    Ejecuta:
+      normalization -> daily-package -> local-candidates -> ai-gemini-candidates
+      -> consolidate -> excel-daily -> excel-global
+    """
+    start_index = PIPELINE_ORDER.index(from_stage)
+    selected_stages = PIPELINE_ORDER[start_index:]
+
+    commands: list[list[str]] = []
+    for stage in selected_stages:
+        commands.extend(STAGES[stage])
+
+    return commands
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Pipeline de subastas inmobiliarias desde periódicos."
@@ -122,7 +177,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--stage",
         choices=sorted(STAGES.keys()),
         default="all",
-        help="Etapa a ejecutar.",
+        help="Etapa o alias a ejecutar. Default: all.",
+    )
+    parser.add_argument(
+        "--from-stage",
+        choices=PIPELINE_ORDER,
+        default=None,
+        help=(
+            "Ejecuta el pipeline principal desde esta etapa hasta el final. "
+            "Si se usa, tiene prioridad sobre --stage."
+        ),
     )
     return parser
 
@@ -131,7 +195,16 @@ def main() -> None:
     args = build_parser().parse_args()
     target_date = args.date
 
-    for command in STAGES[args.stage]:
+    if args.from_stage:
+        commands = commands_from_stage(args.from_stage)
+        print(f"[INFO] Ejecutando desde etapa: {args.from_stage}")
+        print(f"[INFO] Fecha objetivo: {target_date}")
+    else:
+        commands = STAGES[args.stage]
+        print(f"[INFO] Ejecutando stage: {args.stage}")
+        print(f"[INFO] Fecha objetivo: {target_date}")
+
+    for command in commands:
         ok = ejecutar_script(command, target_date)
         if not ok:
             print("Se detuvo la ejecución por un error.")

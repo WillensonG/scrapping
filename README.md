@@ -94,3 +94,46 @@ python main.py --stage all --date 2026-05-11
 ```
 
 Nota: el Excel global no es la fuente principal de datos. La fuente histórica es `data/master/subastas_global.json`, y el Excel global se puede regenerar siempre desde ese JSON.
+
+## Flujo IA recomendado: candidatos locales + Gemini
+
+Para evitar saturar a la IA con periódicos completos, el flujo recomendado ahora usa dos etapas:
+
+```bash
+python main.py --stage local-candidates --date 2026-05-11
+python main.py --stage ai-gemini-candidates --date 2026-05-11
+```
+
+`local-candidates` lee `data/packages/daily_normalized/YYYY-MM-DD/`, detecta páginas candidatas por palabras clave y genera:
+
+```txt
+data/packages/local_candidates/YYYY-MM-DD/
+├── candidates.json
+├── groups.json
+├── groups_summary.json
+└── manifest.json
+```
+
+`ai-gemini-candidates` envía esos grupos pequeños a Gemini y genera:
+
+```txt
+data/packages/ai_results/YYYY-MM-DD/
+├── partials/
+├── raw_candidate_responses/
+├── subastas_extraidas.json
+└── manifest.json
+```
+
+El stage `ai-gemini` ahora ejecuta automáticamente:
+
+```txt
+local-candidates → ai-gemini-candidates
+```
+
+El flujo completo `all` usa esta estrategia recomendada.
+
+El flujo anterior de Gemini con todos los documentos completos sigue disponible como comparación:
+
+```bash
+python main.py --stage ai-gemini-full --date 2026-05-11
+```
