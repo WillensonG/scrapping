@@ -179,6 +179,8 @@ def crear_chunks_por_pagina(data: dict[str, Any]) -> list[dict[str, Any]]:
             f"{fecha or 'sin_fecha'}_p{page_number_for_id:03d}"
         )
 
+        ocr_usado = pagina.get("ocr_usado", False)
+
         chunks.append({
             "chunk_id": chunk_id,
             "source": fuente,
@@ -186,7 +188,8 @@ def crear_chunks_por_pagina(data: dict[str, Any]) -> list[dict[str, Any]]:
             "original_file": archivo,
             "page": num_pagina,
             "empty_page": empty,
-            "needs_ocr": empty,
+            "needs_ocr": empty and not ocr_usado,
+            "ocr_used": ocr_usado,
             "char_count": len(texto),
             "text": texto,
         })

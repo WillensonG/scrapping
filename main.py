@@ -27,7 +27,7 @@ STAGES = {
         ),
     ],
     "extraction": [
-        cmd("preparation/extraer_texto.py", "--date", "{date}"),
+        cmd("preparation/extraer_texto.py", "--date", "{date}", "--ocr"),
     ],
     "normalization": [
         cmd("preparation/normalizar.py", "--date", "{date}"),

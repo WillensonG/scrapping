@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import re
@@ -66,8 +67,14 @@ def create_driver(download_dir: str, headless: bool = True):
     }
 
     opts.add_experimental_option("prefs", prefs)
+    opts.set_capability("goog:loggingPrefs", {"performance": "ALL"})
 
-    return webdriver.Chrome(options=opts)
+    driver = webdriver.Chrome(options=opts)
+    try:
+        driver.execute_cdp_cmd("Network.enable", {})
+    except Exception:
+        pass
+    return driver
 
 
 def session_from_driver(driver) -> requests.Session:
@@ -183,37 +190,157 @@ def find_editions(driver, wait):
     return editions
 
 
-def download_edition(driver, wait, href: str, title: str, output_dir: str) -> str:
+def _flush_perf_logs(driver) -> None:
+    try:
+        driver.get_log("performance")
+    except Exception:
+        pass
+
+
+def _extract_pdf_url_from_logs(driver) -> str | None:
+    """Escanea los performance logs de Chrome para capturar la URL real del PDF."""
+    try:
+        logs = driver.get_log("performance")
+    except Exception:
+        return None
+
+    for entry in logs:
+        try:
+            msg = json.loads(entry["message"])
+            method = msg.get("message", {}).get("method", "")
+            if method not in ("Network.requestWillBeSent", "Network.responseReceived"):
+                continue
+            params = msg.get("message", {}).get("params", {})
+            url = (
+                params.get("request", {}).get("url")
+                or params.get("response", {}).get("url")
+                or ""
+            )
+            if not url:
+                continue
+            url_lower = url.lower()
+            # Busca URLs de PDF o de descarga del dominio de Diario Libre.
+            if "diariolibre" in url_lower and (
+                ".pdf" in url_lower or "download" in url_lower or "pagenum=complete" in url_lower
+            ):
+                log.info("[network] PDF URL detectada: %s", url)
+                return url
+        except Exception:
+            continue
+
+    return None
+
+
+def _click_pdf_icon(driver, wait) -> None:
+    """Hace clic en el ícono PDF usando clic normal y JS como fallback."""
+    selectors = [
+        ".magazine-toolbar .magazine-toolbar-pdf .icon-file-pdf",
+        ".magazine-toolbar-pdf",
+        "[class*='pdf'] [class*='icon']",
+        "a[title*='PDF'], a[title*='pdf'], button[title*='PDF']",
+    ]
+
+    icon = None
+    for sel in selectors:
+        try:
+            icon = wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, sel)))
+            break
+        except Exception:
+            continue
+
+    if icon is None:
+        raise RuntimeError("No se encontró el ícono PDF en la barra de herramientas.")
+
+    icon.click()
+    time.sleep(2)
+
+    # Fallback con JS si el clic normal no disparó nada.
+    if not _extract_pdf_url_from_logs(driver):
+        log.warning("[retry] Clic normal no generó petición PDF; reintentando con JS click...")
+        driver.execute_script("arguments[0].click();", icon)
+        time.sleep(3)
+
+
+def _find_pdf_link_in_dom(driver) -> str | None:
+    """Busca enlace de descarga PDF en el DOM con múltiples selectores como fallback."""
+    selectors = [
+        ".magazine-pdf-wrapper .magazine-pdf a[data-pagenum='complete']",
+        ".magazine-pdf-wrapper a[href*='.pdf']",
+        "a.complete-download-buttom[data-pagenum='complete']",
+        "a[data-pagenum='complete']",
+        ".download-pdf a",
+        "a[href*='pagenum=complete']",
+        "a[href*='download'][href*='complete']",
+    ]
+    for sel in selectors:
+        try:
+            els = driver.find_elements(By.CSS_SELECTOR, sel)
+            for el in els:
+                href = el.get_attribute("href") or ""
+                if href:
+                    log.info("[dom] PDF link encontrado con selector '%s'", sel)
+                    return href
+        except Exception:
+            continue
+    return None
+
+
+def download_edition(driver, wait, href: str, title: str, output_dir: str, max_attempts: int = 2) -> str:
     log.info("[>] %s -> %s", title, href)
 
-    driver.get(href)
+    for attempt in range(1, max_attempts + 1):
+        try:
+            driver.get(href)
+            time.sleep(2)
+            _flush_perf_logs(driver)
 
-    wait.until(EC.element_to_be_clickable((
-        By.CSS_SELECTOR,
-        ".magazine-toolbar .magazine-toolbar-pdf .icon-file-pdf",
-    ))).click()
+            _click_pdf_icon(driver, wait)
 
-    wait.until(EC.visibility_of_element_located((
-        By.CSS_SELECTOR,
-        ".magazine-pdf-wrapper .magazine-pdf",
-    )))
+            # Estrategia 1: URL capturada desde los logs de red (más fiable).
+            pdf_url = _extract_pdf_url_from_logs(driver)
 
-    link_el = wait.until(EC.presence_of_element_located((
-        By.CSS_SELECTOR,
-        ".magazine-pdf-wrapper .magazine-pdf a.complete-download-buttom[data-pagenum='complete']",
-    )))
+            # Estrategia 2: buscar en el DOM el enlace de descarga.
+            if not pdf_url:
+                time.sleep(2)
+                pdf_url = _find_pdf_link_in_dom(driver)
 
-    pdf_url = urljoin(driver.current_url, link_el.get_attribute("href"))
+            # Estrategia 3: construir la URL desde parámetros conocidos del viewer.
+            if not pdf_url:
+                pub, date, tpuid = parse_params(driver.current_url)
+                if pub and date:
+                    pdf_url = (
+                        "https://epaper.diariolibre.com/epaper/download.aspx"
+                        f"?publication={pub}&date={date}&pagenum=complete"
+                    )
+                    if tpuid:
+                        pdf_url += f"&tpuid={tpuid}"
+                    log.warning("[fallback] Usando URL construida desde parámetros: %s", pdf_url)
 
-    pub, date, _ = parse_params(driver.current_url)
-    filename = clean_filename(f"{title}-{pub or 'edicion'}-{date or 'sFecha'}") + ".pdf"
-    out_path = os.path.join(output_dir, filename)
+            if not pdf_url:
+                raise RuntimeError("No se pudo obtener la URL del PDF por ningún método.")
 
-    sess = session_from_driver(driver)
-    saved = download_file(sess, pdf_url, out_path)
+            pub, date, _ = parse_params(driver.current_url)
+            filename = clean_filename(f"{title}-{pub or 'edicion'}-{date or 'sFecha'}") + ".pdf"
+            out_path = os.path.join(output_dir, filename)
 
-    log.info("[ok] %s", saved)
-    return saved
+            sess = session_from_driver(driver)
+            saved = download_file(sess, pdf_url, out_path)
+
+            log.info("[ok] %s", saved)
+            return saved
+
+        except Exception as exc:
+            if attempt < max_attempts:
+                log.warning("[intento %s/%s] %s — reintentando en 5s...", attempt, max_attempts, exc)
+                time.sleep(5)
+            else:
+                try:
+                    screenshot_path = os.path.join(output_dir, f"error_{clean_filename(title)}.png")
+                    driver.save_screenshot(screenshot_path)
+                    log.error("[screenshot guardado] %s", screenshot_path)
+                except Exception:
+                    pass
+                raise
 
 
 def run(output_dir: str, headless: bool = True, only_first: bool = False):
